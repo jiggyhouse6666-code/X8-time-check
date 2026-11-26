@@ -294,7 +294,7 @@ import {
   onValue as fbOnValue
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 
-const BUILD_STAMP = 'web-22 - 2026-10-10';
+const BUILD_STAMP = 'web-23 - 2026-11-26';
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDfHz5djZU4ZsJKY9DsfQOJt3D7pdSOHqU",
@@ -410,7 +410,8 @@ const STAFF_PHOTOS_REFRESH_MS = 10 * 60 * 1000;
 // without also exposing everyone's history. Asked fresh every single time
 // either tab is entered (no "stays unlocked" session state) — it's a
 // deterrent for casual staff, not real access control.
-const MANAGEMENT_PASSWORD = '6666';
+const MANAGEMENT_PASSWORD = '6666';   // 初期値。変更後は config/adminPw（Firebase）の値を使う
+let managementPassword = MANAGEMENT_PASSWORD;
 
 let tab = 'clock';
 let clockView = 'select';
@@ -604,6 +605,10 @@ async function init(){
 
 function subscribeStaff(){
   if(!db) { renderApp(); return; }
+  db.doc('config/adminPw').onSnapshot(
+    (snap)=>{ const d = snap.exists ? snap.data() : null; managementPassword = (d && /^\d{4}$/.test(String(d.pw))) ? String(d.pw) : MANAGEMENT_PASSWORD; },
+    ()=>{}
+  );
   unsubStaff = db.doc('config/staff').onSnapshot(
     (snap)=>{
       const data = snap.exists ? snap.data() : null;
@@ -714,6 +719,8 @@ function onAppClick(e){
   else if(action==='modalCancel') closeModal();
   else if(action==='modalConfirmYes') modalConfirmYes();
   else if(action==='modalPasswordSubmit') submitModalPassword();
+  else if(action==='openChangePassword') showChangePasswordModal();
+  else if(action==='modalChangePwSubmit') submitChangePassword();
   else if(action==='deleteLogEntry') deleteLogEntry(el.dataset);
   else if(action==='restoreLogEntry') restoreLogEntry(el.dataset);
   else if(action==='editLogEntry') editLogEntry(el.dataset);
@@ -1568,6 +1575,31 @@ function showPasswordModal(onSuccess){
   renderModal();
 }
 
+function showChangePasswordModal(){
+  modalState = { kind:'changePw', error:'' };
+  renderModal();
+}
+
+async function submitChangePassword(){
+  if(!modalState || modalState.kind!=='changePw') return;
+  const v = (id)=>{ const el = document.getElementById(id); return el ? el.value : ''; };
+  const cur = v('cpCur'), nw = v('cpNew'), cf = v('cpNew2');
+  let err = '';
+  if(cur !== managementPassword) err = '今のパスワードが違います';
+  else if(!/^\d{4}$/.test(nw)) err = '新しいパスワードは数字4桁で入力してください';
+  else if(nw !== cf) err = '新しいパスワードが一致しません';
+  if(err){ modalState = Object.assign({}, modalState, { error: err }); renderModal(); return; }
+  try{
+    await db.doc('config/adminPw').set({ pw: nw });
+    managementPassword = nw;
+    closeModal();
+    showConfirmModal('パスワードを変更しました', null);
+  }catch(e){
+    modalState = Object.assign({}, modalState, { error:'保存できませんでした。もう一度お試しください' });
+    renderModal();
+  }
+}
+
 function closeModal(){
   modalState = null;
   renderModal();
@@ -1584,7 +1616,7 @@ function submitModalPassword(){
   if(!modalState || modalState.kind!=='password') return;
   const inp = document.getElementById('modalPasswordInput');
   const val = inp ? inp.value : '';
-  if(val === MANAGEMENT_PASSWORD){
+  if(val === managementPassword){
     const cb = modalState.onSuccess;
     closeModal();
     if(cb) cb();
@@ -1633,6 +1665,21 @@ function renderModal(){
       inp.focus();
       inp.addEventListener('keydown', (e)=>{ if(e.key==='Enter') submitModalPassword(); });
     }
+  } else if(modalState.kind==='changePw'){
+    el.innerHTML = `
+      <div class="modal-box">
+        <div class="modal-message">パスワードを変更</div>
+        <input type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="modal-input" id="cpCur" placeholder="今のパスワード">
+        <input type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="modal-input" id="cpNew" placeholder="新しいパスワード（数字4桁）" style="margin-top:8px;">
+        <input type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="modal-input" id="cpNew2" placeholder="新しいパスワード（もう一度）" style="margin-top:8px;">
+        ${modalState.error ? `<div class="modal-error">${escapeHtml(modalState.error)}</div>` : ''}
+        <div class="modal-actions">
+          <button class="btn ghost block" data-action="modalCancel">キャンセル</button>
+          <button class="btn gold block" data-action="modalChangePwSubmit">変更</button>
+        </div>
+      </div>
+    `;
+    const f = document.getElementById('cpCur'); if(f) f.focus();
   } else if(modalState.kind==='editTime'){
     const ds = modalState.ds;
     el.innerHTML = `
@@ -1773,6 +1820,11 @@ function renderSettings(main){
         <input type="text" id="newStaffInput" placeholder="名前を入力">
         <button class="btn gold" data-action="addStaff">追加</button>
       </div>
+    </div>
+    <div class="section-title">パスワード</div>
+    <div class="card">
+      <div class="hint" style="margin-bottom:10px;">ログと設定を開くときのパスワード（数字4桁）を変更できます</div>
+      <button class="btn gold" data-action="openChangePassword">パスワードを変更</button>
     </div>
     <div class="section-title">名言を追加</div>
     <div class="card">
