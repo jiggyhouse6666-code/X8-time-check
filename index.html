@@ -294,7 +294,7 @@ import {
   onValue as fbOnValue
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 
-const BUILD_STAMP = 'web-23 - 2026-11-26';
+const BUILD_STAMP = 'web-24 - 2026-11-27';
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDfHz5djZU4ZsJKY9DsfQOJt3D7pdSOHqU",
@@ -720,6 +720,7 @@ function onAppClick(e){
   else if(action==='modalConfirmYes') modalConfirmYes();
   else if(action==='modalPasswordSubmit') submitModalPassword();
   else if(action==='openChangePassword') showChangePasswordModal();
+  else if(action==='toggleQuoteOpen'){ quoteOpen = quoteOpen===el.dataset.key ? null : el.dataset.key; renderApp(); }
   else if(action==='modalChangePwSubmit') submitChangePassword();
   else if(action==='deleteLogEntry') deleteLogEntry(el.dataset);
   else if(action==='restoreLogEntry') restoreLogEntry(el.dataset);
@@ -1564,6 +1565,7 @@ function renderLightbox(){
    password check matches the app's own dark/gold look instead of the
    browser's default popup style. */
 let modalState = null;
+let quoteOpen = null;   // 設定の「名言」で開いている欄（'in' | 'out' | 'personal'、null=全部閉じ）
 
 function showConfirmModal(message, onYes){
   modalState = { kind:'confirm', message, onYes };
@@ -1826,21 +1828,20 @@ function renderSettings(main){
       <div class="hint" style="margin-bottom:10px;">ログと設定を開くときのパスワード（数字4桁）を変更できます</div>
       <button class="btn gold" data-action="openChangePassword">パスワードを変更</button>
     </div>
-    <div class="section-title">名言を追加</div>
+    <div class="section-title">名言</div>
     <div class="card">
-      <div class="hint" style="margin-bottom:14px;">出勤・退勤のあとに表示される名言を追加できます（誰の言葉かは省略できます）</div>
-      ${quoteListSectionHtml('in', '出勤用')}
-      <div style="height:1px; background:var(--border); margin:18px 0;"></div>
-      ${quoteListSectionHtml('out', '退勤用')}
-    </div>
-    <div class="section-title">個人の名言</div>
-    <div class="card">
-      <div class="hint" style="margin-bottom:14px;">スタッフを指定すると、その人の出勤・退勤メッセージはここに追加した名言だけになります（未指定のスタッフはいつも通りランダム）</div>
+      <div class="hint" style="margin-bottom:12px;">出勤・退勤のあとに表示される名言です（誰の言葉かは省略できます）。個人の名言を入れたスタッフは、その名言だけが出ます</div>
+      ${[['in','出勤'],['out','退勤'],['personal','個人']].map(([k,l]) => `
+        <button class="btn ${quoteOpen===k ? 'gold' : 'outline'} block" data-action="toggleQuoteOpen" data-key="${k}" style="margin-top:8px; display:flex; justify-content:space-between;"><span>${l}</span><span>${quoteOpen===k ? '▲' : '▼'}</span></button>
+        ${quoteOpen===k ? `<div style="margin-top:10px;">${
+          k==='personal' ? `
       <select id="staffQuoteTargetSelect">
         <option value="">-- スタッフを選択 --</option>
         ${staffList.map(s => `<option value="${escapeHtml(s.id)}" ${s.id===staffQuoteEditTargetId?'selected':''}>${escapeHtml(s.name)}</option>`).join('')}
       </select>
       ${staffQuoteEditTargetId ? personalQuoteSectionHtml(staffQuoteEditTargetId) : ''}
+          ` : quoteListSectionHtml(k, l + '用')}</div>` : ''}
+      `).join('')}
     </div>
     <div class="section-title">月間サマリーの書き出し</div>
     <div class="card">
