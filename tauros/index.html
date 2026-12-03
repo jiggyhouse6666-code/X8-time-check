@@ -294,7 +294,7 @@ import {
   onValue as fbOnValue
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 
-const BUILD_STAMP = 'tauros-1 - 2026-12-01';
+const BUILD_STAMP = 'tauros-2 - 2026-12-03';
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDfHz5djZU4ZsJKY9DsfQOJt3D7pdSOHqU",
@@ -793,6 +793,7 @@ function renderClockSelect(main){
   const showSearch = staffList.length > 8;
   main.innerHTML = `
     <div class="hint">出勤・退勤するスタッフをタップしてください</div>
+    ${inClockWindow() ? '' : `<div class="hint" style="color:#e36;">${CLOCK_OFF_MSG}</div>`}
     ${showSearch ? `<input type="text" id="staffSearchInput" placeholder="名前で検索" value="${escapeHtml(staffSearchQuery)}" style="margin-bottom:12px;">` : ''}
     <div class="staff-grid" id="staffGrid">${staffGridHtml()}</div>
   `;
@@ -1050,7 +1051,12 @@ async function resolveChooseAction(){
   if(clockView==='chooseAction') renderApp();
 }
 
+// 出勤・退勤を押せるのは21時〜翌朝7時だけ（それ以外は受付しない）。
+const CLOCK_OPEN_HOUR = 21, CLOCK_CLOSE_HOUR = 7;
+function inClockWindow(){ const h = new Date().getHours(); return h >= CLOCK_OPEN_HOUR || h < CLOCK_CLOSE_HOUR; }
+const CLOCK_OFF_MSG = '受付時間外です（21:00〜翌7:00）';
 function selectStaff(staff){
+  if(!inClockWindow()){ showToast(CLOCK_OFF_MSG); return; }
   showConfirmModal('「' + staff.name + '」で間違いないですか？', ()=>doSelectStaff(staff));
 }
 
@@ -1067,6 +1073,7 @@ function doSelectStaff(staff){
 
 // Called when the person taps 出勤する/退勤する on the chooseAction screen.
 function chooseInOut(type){
+  if(!inClockWindow()){ showToast(CLOCK_OFF_MSG); return; }
   if(!chooseActionAvailability || !chooseActionAvailability[type]) return;
   pendingAction = type;
   clockView = 'camera';
