@@ -294,7 +294,7 @@ import {
   onValue as fbOnValue
 } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 
-const BUILD_STAMP = 'tauros-4 - 2026-12-14';
+const BUILD_STAMP = 'tauros-3 - 2026-12-05';
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDfHz5djZU4ZsJKY9DsfQOJt3D7pdSOHqU",
@@ -729,10 +729,6 @@ function onAppClick(e){
   else if(action==='toggleShowDeleted'){ showDeletedLog = !showDeletedLog; renderLog(document.getElementById('main')); }
   else if(action==='openAddManualModal') openAddManualModal();
   else if(action==='modalAddManualSubmit') submitModalAddManual();
-  else if(action==='openReqModal') openReqModal();
-  else if(action==='reqSubmit') submitReq();
-  else if(action==='approveReq') approveReq(el.dataset.id);
-  else if(action==='rejectReq') rejectReq(el.dataset.id);
 }
 
 function dismissSuccessNow(){
@@ -761,7 +757,7 @@ function doSwitchTab(t){
   staffSearchQuery = '';
   document.getElementById('headerTitle').textContent = t==='clock' ? '出退勤' : (t==='log' ? '記録ログ' : '設定');
   document.querySelectorAll('#bottomNav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===t));
-  if(t==='log'){ logLoading = true; subscribeEditReqs(); }
+  if(t==='log') logLoading = true;
   renderApp();
   if(t==='log') loadLogForDate();
   if(t==='clock') loadStaffPhotos();
@@ -800,7 +796,6 @@ function renderClockSelect(main){
     ${inClockWindow() ? '' : `<div class="hint" style="color:#e36;">${CLOCK_OFF_MSG}</div>`}
     ${showSearch ? `<input type="text" id="staffSearchInput" placeholder="名前で検索" value="${escapeHtml(staffSearchQuery)}" style="margin-bottom:12px;">` : ''}
     <div class="staff-grid" id="staffGrid">${staffGridHtml()}</div>
-    <div style="text-align:center;margin-top:22px;"><button class="btn ghost small" data-action="openReqModal">✎ 記録の修正を申請する</button></div>
   `;
   const searchInput = document.getElementById('staffSearchInput');
   if(searchInput){
@@ -1241,7 +1236,6 @@ function renderLog(main){
       <button class="btn ghost small" data-action="openAddManualModal">➕ 手入力で追加</button>
       <button class="btn ghost small" data-action="toggleShowDeleted">${showDeletedLog ? '← 通常の記録に戻る' : '🗑 削除済みを見る'}</button>
     </div>
-    ${reqApprovalHtml()}
     <div class="card" id="logListWrap">${logListHtml()}</div>
   `;
 }
@@ -1451,18 +1445,18 @@ async function submitModalEditTime(){
 }
 
 async function setLogEntryTime(ds, newTime){
-  if(!db){ showToast('データ保存を利用できません'); return false; }
+  if(!db){ showToast('データ保存を利用できません'); return; }
   try{
     const ref = db.doc('attendance/' + ds.staffId + '_' + ds.month);
     const snap = await ref.get();
-    if(!snap.exists){ showToast('記録が見つかりません'); return false; }
+    if(!snap.exists){ showToast('記録が見つかりません'); return; }
     const days = snap.data().days || {};
     const dayObj = days[ds.day];
     const evs = (dayObj && Array.isArray(dayObj.events)) ? dayObj.events.slice() : [];
     const idx = evs.findIndex(ev => (ev.id ? ev.id : ('ts:'+ev.ts)) === ds.eid);
-    if(idx===-1){ showToast('記録が見つかりません'); return false; }
+    if(idx===-1){ showToast('記録が見つかりません'); return; }
     const old = evs[idx];
-    if(old.time === newTime) return true; // unchanged — skip the write, don't flag as edited
+    if(old.time === newTime) return; // unchanged — skip the write, don't flag as edited
     const [hh, mm] = newTime.split(':').map(Number);
     const monthStr = String(ds.month);
     const newTs = new Date(Number(monthStr.slice(0,4)), Number(monthStr.slice(5,7))-1, Number(ds.day), hh, mm, 0, 0).getTime();
@@ -1471,10 +1465,8 @@ async function setLogEntryTime(ds, newTime){
     });
     await ref.update({ days: { [ds.day]: { events: evs } } });
     loadLogForDate();
-    return true;
   }catch(e){
     showToast('時刻の変更に失敗しました');
-    return false;
   }
 }
 
@@ -1519,11 +1511,10 @@ async function submitModalAddManual(){
 // resolveChooseAction/doCapture (checked against that specific day, not
 // "today"). Flagged `manualEntry:true` so logListHtml can show a distinct
 // "手入力" badge instead of looking like an ordinary photographed entry.
-async function addManualAttendanceEntry(staff, type, timeVal, forDate){
-  if(!db){ showToast('データ保存を利用できません'); return false; }
-  const D = forDate || logDate;
-  const monthKey = monthKeyOf(D);
-  const dayKey = dayKeyOf(D);
+async function addManualAttendanceEntry(staff, type, timeVal){
+  if(!db){ showToast('データ保存を利用できません'); return; }
+  const monthKey = monthKeyOf(logDate);
+  const dayKey = dayKeyOf(logDate);
   try{
     const ref = db.doc('attendance/' + staff.id + '_' + monthKey);
     const snap = await ref.get();
@@ -1532,10 +1523,10 @@ async function addManualAttendanceEntry(staff, type, timeVal, forDate){
     const already = existingEvents.filter(ev=>!ev.deleted).some(ev=>ev.type===type);
     if(already){
       showToast('その日の' + (type==='in' ? '出勤' : '退勤') + 'は既に記録されています');
-      return false;
+      return;
     }
     const [hh, mm] = timeVal.split(':').map(Number);
-    const ts = new Date(D.getFullYear(), D.getMonth(), D.getDate(), hh, mm, 0, 0).getTime();
+    const ts = new Date(logDate.getFullYear(), logDate.getMonth(), logDate.getDate(), hh, mm, 0, 0).getTime();
     const message = pickRandom(quotePoolForStaff(staff.id, type));
     const event = {
       id: 'ev' + Date.now().toString(36) + Math.random().toString(36).slice(2,7),
@@ -1551,186 +1542,9 @@ async function addManualAttendanceEntry(staff, type, timeVal, forDate){
     }
     showToast(staff.name + 'さんの' + (type==='in' ? '出勤' : '退勤') + 'を手入力で記録しました');
     loadLogForDate();
-    return true;
   }catch(e){
     showToast('記録に失敗しました。もう一度お試しください');
-    return false;
   }
-}
-
-
-/* ---------- 修正申請（スタッフが申請 → 管理者が承認すると反映） ---------- */
-const EDITREQ_DOC = 'config/editReq';
-let editReqs = {};
-let unsubEditReqs = null;
-function subscribeEditReqs(){
-  if(!db || unsubEditReqs) return;
-  try{
-    unsubEditReqs = db.doc(EDITREQ_DOC).onSnapshot((snap)=>{
-      editReqs = (snap.exists && snap.data()) || {};
-      // 決着してから30日たった申請は片づける
-      const old = Date.now() - 30*24*60*60*1000;
-      Object.keys(editReqs).forEach(id=>{
-        const r = editReqs[id];
-        if(r && r.status!=='pending' && (r.createdAt||0) < old){ db.doc(EDITREQ_DOC).update({ [id]: null }).catch(()=>{}); }
-      });
-      if(tab==='log' && !modalState){ const m = document.getElementById('main'); if(m) renderLog(m); }
-    }, ()=>{});
-  }catch(e){}
-}
-function reqList(status){
-  return Object.keys(editReqs||{}).map(id=>Object.assign({id}, editReqs[id])).filter(r=>r && r.status===status).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
-}
-function ymdToLabel(ym, d){ return Number(String(ym).slice(5,7)) + '/' + Number(d); }
-function reqSummary(r){
-  const t = r.type==='in' ? '出勤' : '退勤';
-  const day = ymdToLabel(r.month, r.day);
-  if(r.kind==='add') return day + ' ' + t + 'を追加 ' + r.newTime;
-  return day + ' ' + t + ' ' + (r.oldTime||'') + ' → ' + r.newTime;
-}
-function reqApprovalHtml(){
-  const list = reqList('pending');
-  if(!list.length) return '';
-  return `<div class="card" style="border-color:var(--gold);">
-    <div style="font-weight:700;margin-bottom:8px;color:var(--gold);">✎ 修正の申請 ${list.length}件（承認待ち）</div>
-    ${list.map(r=>`
-      <div style="padding:10px 0;border-top:1px solid var(--border);">
-        <div style="font-weight:700;">${escapeHtml(r.staffName||'')}</div>
-        <div style="margin:2px 0;">${escapeHtml(reqSummary(r))}</div>
-        ${r.reason ? `<div class="hint" style="margin:2px 0;">理由：${escapeHtml(r.reason)}</div>` : ''}
-        <div class="modal-actions" style="margin-top:8px;">
-          <button class="btn ghost small block" data-action="rejectReq" data-id="${escapeHtml(r.id)}">却下</button>
-          <button class="btn gold small block" data-action="approveReq" data-id="${escapeHtml(r.id)}">承認して反映</button>
-        </div>
-      </div>`).join('')}
-  </div>`;
-}
-async function approveReq(id){
-  const r = (editReqs||{})[id];
-  if(!r || r.status!=='pending') return;
-  let ok = false;
-  if(r.kind==='add'){
-    const staff = staffList.find(s=>s.id===r.staffId);
-    if(!staff){ showToast('スタッフが見つかりません'); return; }
-    const d = new Date(Number(String(r.month).slice(0,4)), Number(String(r.month).slice(5,7))-1, Number(r.day));
-    ok = await addManualAttendanceEntry(staff, r.type, r.newTime, d);
-  } else {
-    ok = await setLogEntryTime({ staffId:r.staffId, month:r.month, day:r.day, eid:r.eid }, r.newTime);
-  }
-  if(!ok){ showToast('反映できませんでした（記録が変わっている可能性があります）'); return; }
-  try{ await db.doc(EDITREQ_DOC).update({ [id]: Object.assign({}, r, { id:null, status:'approved', decidedAt: Date.now() }) }); }catch(e){}
-  delete editReqs[id]; editReqs[id] = Object.assign({}, r, { status:'approved' });
-  showToast('承認して反映しました');
-  if(tab==='log') renderLog(document.getElementById('main'));
-}
-async function rejectReq(id){
-  const r = (editReqs||{})[id];
-  if(!r || r.status!=='pending') return;
-  try{ await db.doc(EDITREQ_DOC).update({ [id]: Object.assign({}, r, { id:null, status:'rejected', decidedAt: Date.now() }) }); }catch(e){ showToast('失敗しました'); return; }
-  editReqs[id] = Object.assign({}, r, { status:'rejected' });
-  showToast('却下しました');
-  if(tab==='log') renderLog(document.getElementById('main'));
-}
-function dateInputValue(d){ return d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(d.getDate()); }
-function openReqModal(){
-  subscribeEditReqs();
-  modalState = { kind:'reqEdit', staffId:'', dateStr: dateInputValue(new Date()), events:null, loading:false, choice:'', time:'', reason:'', error:'' };
-  renderModal();
-}
-async function reqLoadEvents(){
-  const st = modalState; if(!st || st.kind!=='reqEdit' || !st.staffId || !/^\d{4}-\d{2}-\d{2}$/.test(st.dateStr)) return;
-  const month = st.dateStr.slice(0,7), day = st.dateStr.slice(8,10);
-  modalState = Object.assign({}, st, { loading:true, events:null, choice:'' });
-  renderModal();
-  let evs = [];
-  try{
-    const snap = await db.doc('attendance/' + st.staffId + '_' + month).get();
-    const days = (snap.exists && snap.data().days) || {};
-    const dayObj = days[day];
-    evs = ((dayObj && Array.isArray(dayObj.events)) ? dayObj.events : []).filter(e=>!e.deleted).map(e=>({ eid: e.id ? e.id : ('ts:'+e.ts), type:e.type, time:e.time, ts:e.ts })).sort((a,b)=>a.ts-b.ts);
-  }catch(e){}
-  if(!modalState || modalState.kind!=='reqEdit' || modalState.staffId!==st.staffId || modalState.dateStr!==st.dateStr) return;
-  modalState = Object.assign({}, modalState, { loading:false, events:evs });
-  renderModal();
-}
-function reqModalHtml(){
-  const st = modalState;
-  const mine = st.staffId ? Object.keys(editReqs||{}).map(id=>Object.assign({id}, editReqs[id])).filter(r=>r && r.staffId===st.staffId).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,5) : [];
-  const evs = st.events || [];
-  const hasIn = evs.some(e=>e.type==='in'), hasOut = evs.some(e=>e.type==='out');
-  const choiceHtml = (st.staffId && st.events) ? `
-    <select id="reqChoice" style="margin-bottom:8px;">
-      <option value="">-- どの記録を直しますか --</option>
-      ${evs.map(e=>`<option value="ev:${escapeHtml(e.eid)}" ${st.choice==='ev:'+e.eid?'selected':''}>${e.type==='in'?'出勤':'退勤'} ${escapeHtml(e.time)} を直す</option>`).join('')}
-      ${hasIn ? '' : `<option value="add:in" ${st.choice==='add:in'?'selected':''}>出勤を追加（打刻を忘れた）</option>`}
-      ${hasOut ? '' : `<option value="add:out" ${st.choice==='add:out'?'selected':''}>退勤を追加（打刻を忘れた）</option>`}
-    </select>` : (st.loading ? '<div class="hint">記録を読み込み中…</div>' : '');
-  const statusLabel = (r)=> r.status==='approved' ? '✅ 承認済み' : (r.status==='rejected' ? '✖ 却下' : '⏳ 承認待ち');
-  return `
-    <div class="modal-box" style="max-height:88vh;overflow:auto;">
-      <div class="modal-message">記録の修正を申請</div>
-      <div class="hint" style="margin:0 0 8px;">管理者が承認すると反映されます</div>
-      <select id="reqStaff" style="margin-bottom:8px;">
-        <option value="">-- 自分の名前 --</option>
-        ${staffList.map(s=>`<option value="${escapeHtml(s.id)}" ${s.id===st.staffId?'selected':''}>${escapeHtml(s.name)}</option>`).join('')}
-      </select>
-      <input type="date" class="modal-input modal-input-time" id="reqDate" value="${escapeHtml(st.dateStr)}" max="${dateInputValue(new Date())}" style="margin-bottom:8px;">
-      ${choiceHtml}
-      ${st.choice ? `<input type="time" class="modal-input modal-input-time" id="reqTime" value="${escapeHtml(st.time||'')}" style="margin-bottom:8px;">
-      <input type="text" id="reqReason" maxlength="60" placeholder="理由（例：打刻を忘れた）" value="${escapeHtml(st.reason||'')}" style="margin-bottom:8px;">` : ''}
-      ${st.error ? `<div class="modal-error">${escapeHtml(st.error)}</div>` : ''}
-      ${mine.length ? `<div class="hint" style="margin:6px 0;">この人の最近の申請</div>${mine.map(r=>`<div style="font-size:12.5px;padding:3px 0;">${statusLabel(r)}　${escapeHtml(reqSummary(r))}</div>`).join('')}` : ''}
-      <div class="modal-actions" style="margin-top:10px;">
-        <button class="btn ghost block" data-action="modalCancel">閉じる</button>
-        <button class="btn gold block" data-action="reqSubmit" ${st.choice ? '' : 'disabled'}>申請する</button>
-      </div>
-    </div>`;
-}
-function reqBindModal(el){
-  const st = ()=>modalState && modalState.kind==='reqEdit' ? modalState : null;
-  const q = (id)=>document.getElementById(id);
-  if(q('reqStaff')) q('reqStaff').addEventListener('change', ()=>{ if(!st()) return; modalState = Object.assign({}, modalState, { staffId:q('reqStaff').value, events:null, choice:'', error:'' }); reqLoadEvents(); renderModal(); });
-  if(q('reqDate')) q('reqDate').addEventListener('change', ()=>{ if(!st()) return; modalState = Object.assign({}, modalState, { dateStr:q('reqDate').value, events:null, choice:'', error:'' }); reqLoadEvents(); renderModal(); });
-  if(q('reqChoice')) q('reqChoice').addEventListener('change', ()=>{
-    if(!st()) return;
-    const v = q('reqChoice').value; const ev = (modalState.events||[]).find(e=>'ev:'+e.eid===v);
-    modalState = Object.assign({}, modalState, { choice:v, time: ev ? ev.time : '', error:'' }); renderModal();
-  });
-  if(q('reqTime')) q('reqTime').addEventListener('input', ()=>{ if(st()) modalState.time = q('reqTime').value; });
-  if(q('reqReason')) q('reqReason').addEventListener('input', ()=>{ if(st()) modalState.reason = q('reqReason').value; });
-}
-async function submitReq(){
-  const st = modalState; if(!st || st.kind!=='reqEdit') return;
-  const fail = (m)=>{ modalState = Object.assign({}, modalState, { error:m }); renderModal(); };
-  if(!st.staffId) return fail('自分の名前を選んでください');
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(st.dateStr)) return fail('日付を入れてください');
-  const dt = new Date(Number(st.dateStr.slice(0,4)), Number(st.dateStr.slice(5,7))-1, Number(st.dateStr.slice(8,10)));
-  const now = new Date(); const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if(dt.getTime() > today0.getTime()) return fail('未来の日付は申請できません');
-  if(today0.getTime() - dt.getTime() > 31*24*60*60*1000) return fail('31日より前の記録は申請できません');
-  if(!st.choice) return fail('直す記録を選んでください');
-  if(!/^\d{2}:\d{2}$/.test(st.time||'')) return fail('正しい時刻を入れてください');
-  const staff = staffList.find(s=>s.id===st.staffId); if(!staff) return fail('スタッフが見つかりません');
-  const month = st.dateStr.slice(0,7), day = st.dateStr.slice(8,10);
-  let r;
-  if(st.choice.startsWith('ev:')){
-    const eid = st.choice.slice(3); const ev = (st.events||[]).find(e=>e.eid===eid);
-    if(!ev) return fail('記録が見つかりません');
-    if(ev.time===st.time) return fail('今の時刻と同じです');
-    r = { kind:'edit', type:ev.type, eid, oldTime:ev.time };
-  } else {
-    r = { kind:'add', type: st.choice.slice(4) };
-  }
-  const dup = reqList('pending').some(x=>x.staffId===st.staffId && x.month===month && x.day===day && (r.kind==='edit' ? x.eid===r.eid : (x.kind==='add' && x.type===r.type)));
-  if(dup) return fail('この記録は、もう申請中です');
-  const id = genPushId();
-  const rec = Object.assign({ staffId:staff.id, staffName:staff.name, month, day, newTime:st.time, reason:(st.reason||'').trim().slice(0,60), status:'pending', createdAt:Date.now() }, r);
-  try{
-    await db.doc(EDITREQ_DOC).update({ [id]: rec });
-    editReqs[id] = rec;
-    closeModal();
-    showToast('申請しました。管理者の承認をお待ちください');
-  }catch(e){ fail('申請に失敗しました。もう一度お試しください'); }
 }
 
 /* ---------- lightbox ---------- */
@@ -1916,9 +1730,6 @@ function renderModal(){
     `;
     const inp = document.getElementById('modalAddManualTimeInput');
     if(inp) inp.addEventListener('keydown', (e)=>{ if(e.key==='Enter') submitModalAddManual(); });
-  } else if(modalState.kind==='reqEdit'){
-    el.innerHTML = reqModalHtml();
-    reqBindModal(el);
   }
   el.onclick = (e)=>{ if(e.target===el) closeModal(); };
 }
