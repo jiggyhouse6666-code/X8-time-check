@@ -670,9 +670,17 @@ function subscribeStaffQuotes(){
    opportunistically (app start, and each time the clock tab is opened)
    rather than on a subscription. `force` bypasses the throttle right after
    this device itself changes a photo. */
+/* 社員写真(約10MB)を端末内(IndexedDB)に3時間だけ控える。開くたびにダウンロードしない。
+   写真を登録・削除した端末は控えを捨てる(spCacheDrop)。 */
+const SP_CACHE_MS = 3 * 60 * 60 * 1000;
+function spIdb(){ return new Promise(function(res, rej){ var q = indexedDB.open('x8tc_cache', 1); q.onupgradeneeded = function(){ q.result.createObjectStore('kv'); }; q.onsuccess = function(){ res(q.result); }; q.onerror = function(){ rej(q.error); }; }); }
+async function spCacheGet(){ try{ var d = await spIdb(); return await new Promise(function(res){ var r = d.transaction('kv').objectStore('kv').get(DB_PREFIX + ':staffPhotos'); r.onsuccess = function(){ res(r.result || null); }; r.onerror = function(){ res(null); }; }); }catch(e){ return null; } }
+async function spCachePut(obj){ try{ var d = await spIdb(); d.transaction('kv', 'readwrite').objectStore('kv').put({at: Date.now(), photos: obj}, DB_PREFIX + ':staffPhotos'); }catch(e){} }
+async function spCacheDrop(){ try{ var d = await spIdb(); d.transaction('kv', 'readwrite').objectStore('kv').delete(DB_PREFIX + ':staffPhotos'); }catch(e){} }
 async function loadStaffPhotos(force){
   if(!db) return;
   if(!force && staffPhotosLoadedAt && (Date.now() - staffPhotosLoadedAt) < STAFF_PHOTOS_REFRESH_MS) return;
+  if(!force){ const c = await spCacheGet(); if(c && c.photos && (Date.now() - c.at) < SP_CACHE_MS){ staffPhotos = c.photos; staffPhotosLoadedAt = Date.now(); renderApp(); return; } }
   try{
     const res = await fetch(FIREBASE_CONFIG.databaseURL + '/' + fullPath('staffPhotos') + '.json');
     const data = await res.json();
@@ -680,6 +688,7 @@ async function loadStaffPhotos(force){
     if(data) for(const id in data){ if(data[id] && data[id].dataUrl) next[id] = data[id].dataUrl; }
     staffPhotos = next;
     staffPhotosLoadedAt = Date.now();
+    spCachePut(next);
     renderApp();
   }catch(e){ /* keep whatever was already cached; avatars just fall back to initials */ }
 }
@@ -2218,7 +2227,7 @@ async function onStaffPhotoFileSelected(e){
     if(!dataUrl){ showToast('写真の処理に失敗しました'); return; }
     await db.doc('staffPhotos/' + id).set({ dataUrl, ts: Date.now() });
     staffPhotos[id] = dataUrl;
-    staffPhotosLoadedAt = Date.now();
+    staffPhotosLoadedAt = Date.now(); spCacheDrop();
     renderApp();
     showToast('写真を登録しました');
   }catch(err){
@@ -2236,7 +2245,7 @@ async function doRemoveStaffPhoto(id){
   try{
     await db.doc('staffPhotos/' + id).set(null);
     delete staffPhotos[id];
-    staffPhotosLoadedAt = Date.now();
+    staffPhotosLoadedAt = Date.now(); spCacheDrop();
     renderApp();
   }catch(e){
     showToast('削除に失敗しました');
@@ -2337,7 +2346,7 @@ async function saveBulkPhotos(){
       okCount++;
     }catch(e){ failCount++; }
   }
-  staffPhotosLoadedAt = Date.now();
+  staffPhotosLoadedAt = Date.now(); spCacheDrop();
   revokeBulkPhotoPreviews();
   bulkPhotoMode = false;
   bulkPhotoItems = [];
